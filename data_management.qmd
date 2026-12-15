@@ -1,5 +1,5 @@
 ---
-title: "HW 05: Modeling I"
+title: "Project 2"
 author: "Jackson Pedeupe"
 date: 11/18/26
 format: pdf
@@ -11,11 +11,128 @@ execute:
 ```{r}
 library(tidyverse)
 
-fires <- read.csv("data/Wild Fires Data.csv")
-pdsi <-  read.csv("data/Drought Data.csv")
-temp <- read.csv("data/Average Temp Data.csv")
+fires <- read_csv("data/Wild Fires Data.csv")
+pdsi <-  read_csv("data/Drought Data.csv", skip = 1)
+temp <- read_csv("data/Average Temp Data.csv", skip = 2)
 
 glimpse(fires)
-glimpse(pdsi, skip = 1)
-glimpse(temp, skip = 2)
+glimpse(pdsi)
+glimpse(temp)
+```
+
+```{r}
+#| label: parse-dates
+
+# Puts dates into proper Month / Day / Year and time format which is important when doing math on the dates.
+fires_dated <- fires |>
+  mutate(
+    alarm = as_date(mdy_hms(alarm_date)),
+    contained = as_date(mdy_hms(containment_date))
+  )
+
+summary(fires_dated$alarm)
+summary(fires_dated$contained)
+```
+
+```{r}
+#| label: drop-missing-dates
+
+n_start <- nrow(fires_dated)
+
+fires_dates_ok <- fires_dated |>
+  filter(!is.na(alarm), !is.na(contained))
+
+n_after_dates <- nrow(fires_dates_ok)
+n_start - n_after_dates
+# Dropped 12,625 rows because of missing dates after first clean
+```
+
+```{r}
+#| label: filter-wildfires
+
+fires_wild <- fires_dates_ok |>
+  mutate(
+    fire_year = year(alarm),
+    month_num = month(alarm)
+  ) |>
+  filter ( management_objective == 1, #Wild fires only
+           fire_year >= 1990) #The data starts in 1990
+
+nrow(fires_wild) 
+# Down to 8971 after filtering to just wild fires.
+```
+
+```{r}
+#| label: burn-rate
+
+fires_clean <- fires_wild |>
+  mutate(
+    days = as.numeric(contained - alarm)
+  ) |> 
+  filter(days >= 0, days < 365) |> #Burn time has to be between 0 and 364 to remove data entry errors
+  mutate(
+    days_burning = days + 1, #Counting the start date as day 1
+    burn_rate = gis_calculated_acres / days_burning, #Calculating burn rate by acres burned over days.
+    start_month = month(alarm, label = TRUE)
+  )
+
+nrow(fires_wild) - nrow(fires_clean) #Gets rid of any rows with negative days or days over 364 which were data entry errors.
+
+nrow(fires_clean)
+summary(fires_clean$days)
+summary(fires_clean$burn_rate)
+```
+
+``` {r}
+#| label: cause-groups
+
+fires_clean <- fires_clean |>
+  mutate(
+    cause_group = case_when(
+      cause == 1 ~"Lightning",
+      cause == 2 ~"Equipment",
+      cause == 4 | cause == 5 | cause == 19 ~ "Debris/campfire",
+      cause == 7 ~"Arson",
+      cause == 10 ~"Vehicle",
+      cause == 11 ~"Power Line",
+      cause == 14 ~"Unknown",
+      .default = "Other"
+    ),
+    cause_group = fct_relevel(cause_group, "Lightning") #Lightning is going to be the baseline, because it is the only naturally occurring cause of a fire on this list.
+  )
+fires_clean |> count(cause_group)
+
+```
+
+```{r}
+#| label: checking-and-removing-improbable-data
+
+summary(fires_clean$days)
+summary(fires_clean$burn_rate)
+
+fires_clean |>
+  arrange(desc(days)) |> #Checking longest burn in days data
+  select('fire name', alarm, contained, days, gis_calculated_acres) |>
+  head(10)
+
+fires_clean |>
+  arrange(days) |> #Checking shortest burn times, multiple showing 0 meaning they were put out first day.
+  select('fire name', alarm, contained, days, gis_calculated_acres) |>
+  head(10)
+
+#Only allow fires between 0 and 364 days as real.
+fires_wild |> mutate(days = as.numeric(contained - alarm)) |>
+  filter(days < 0) |> nrow()
+fires_wild |> mutate(days = as.numeric(contained - alarm)) |>
+  filter(days >= 365) |> nrow()
+
+```
+
+```{r}
+#| label: Keeping-data-I-want
+
+# Keep only the variables I want to use
+fires_clean <- fires_clean |>
+  select(fire_name = 'fire name', agency, cause_group, alarm, contained, fire_year, month_num, start_month, days, days_burning, gis_calculated_acres, burn_rate)
+
 ```
