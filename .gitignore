@@ -51,3 +51,6 @@ rsconnect/
 
 #Project Data
 data/
+
+#Quarto cache
+.quarto/

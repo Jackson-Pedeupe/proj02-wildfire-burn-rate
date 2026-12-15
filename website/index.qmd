@@ -1,0 +1,87 @@
+---
+title: "What Makes a California Wildfire Spread Fast?"
+subtitle: "Jackson Pedeupe, Data 385 Project 02"
+---
+```{r}
+#| label: setup
+
+library(tidyverse)
+library(tidymodels)
+
+fires <- read_rds("../data/fires_joined.rds") |>
+  mutate(month_f = factor(month_num),
+         agency = fct_relevel(agency, "CDF"))
+
+burn_fit <- linear_reg() |>
+  set_engine("lm") |>
+  fit(log_burn_rate ~ cause_group + month_f + pdsi +avg_temp + fire_year + agency, data = fires)
+
+
+```
+## The Problem
+
+- Large wildfires have burned massive areas of California, destroying homes, neighborhoods and lives.
+- Fast spreading fires are the hardest to contain.
+- Cal Fire, the US Forest Service and county fire departments have limited prevention and response resources and must decide where and when to focus them.
+
+## Research Question
+
+- How is a California wildfire's burn rate (acres burned per day) associated with its cause, the month it started, and statewide drought conditions?
+
+## Data
+
+- Cal Fire California Fire Perimeters: every mapped fire's cause, start date, containment date, and acres burned
+- NOAA Climate at a Glance: monthly statewide drought index (PDSI) and average temperature, joined by start year and month
+- 8,964 wildfires from 1990–2025 after cleaning
+- Burn rate = acres ÷ (days from alarm to containment + 1)
+
+## Key Finding 1: Human-caused fires spread faster than nature-caused fires
+
+- Holding month, drought, temperature, year, and agency constant, power-line fires burn about 1.7× as fast as lightning fires, and arson about 1.55×.
+
+```{r}
+#| label: cause-effect
+
+tidy(burn_fit) |>
+  filter(str_detect(term, "cause_group")) |>
+  mutate(
+    cause = str_remove(term, "cause_group"),
+    multiplier = exp(estimate)) |>
+  ggplot(aes(x = fct_reorder(cause, multiplier), y = multiplier)) +
+  geom_col() +
+  geom_hline(yintercept = 1, linetype = "dashed", color = "red") +
+  coord_flip() +
+  labs(
+    title = "Human-caused fires burn faster than lightning fires",
+    subtitle = "Dashed line = lightning",
+    x = "Cause",
+    y = "Burn rate compared with lightning") +
+  theme_bw()
+  
+```
+
+## Key Finding 2: Timing Matters
+
+- Burn rates are highest for fires that start in summer, after accounting for drought and temperature, May and October stand out most (about 2× January).
+
+```{r}
+#| label: month-plot
+
+ggplot(fires, aes(x = start_month, y = log_burn_rate)) +
+  geom_boxplot() +
+  labs(title = "Burn Rate by Start Month",
+       x = "Start Month",
+       y = "log(acres per day)") +
+  theme_bw()
+
+```
+
+## Recommendations
+
+- We need to focus prevention on human-caused fires: power line inspections and shutoffs in high risk weather, fighting arson, and vehicle and equipment fire safety messaging. 
+- Heighten our fire awareness in May and October, not just midsummer.  
+- Certainty: moderate. These are just associations, not causes and the model explains about 14% of the variation in burn rate.
+
+## Limitations
+ 
+ - Burn rate was dependent on an administrative date. The containment date is declared, not measured. Some agencies like to wait longer to declare containment, than others. Over half of the original data set was missing containment dates, meaning they had to be dropped.

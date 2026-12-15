@@ -1,0 +1,30 @@
+project:
+  type: website
+  output-dir: docs
+  preview:
+    port: 4200
+    browser: true
+
+website:
+  page-navigation: true
+  title: "California Wildlife Burn Rates"
+  description: "Project 02: What makes a wildfire spread fast?"
+
+  navbar: 
+    pinned: true
+    left: 
+      - text: Overview
+        file: index.qmd
+
+format:
+  html:
+    theme: 
+      light: flatly
+      dark: darkly
+    toc: true
+
+
+execute:
+  echo: false
+  warning: false
+  message: false
