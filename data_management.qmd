@@ -136,3 +136,57 @@ fires_clean <- fires_clean |>
   select(fire_name = 'fire name', agency, cause_group, alarm, contained, fire_year, month_num, start_month, days, days_burning, gis_calculated_acres, burn_rate)
 
 ```
+
+```{r}
+#| label: prep-noaa
+
+pdsi_clean <- pdsi |>
+  mutate( fire_year = Date %/% 100, #%/% 100 gets me 199008 = 1990 integer division, by dropping the 08
+  month_num = Date %% 100) |> #%% 100 gets 199008 = 08 modulo, since modulo only keep the remainder.
+  rename(pdsi = Value) |>
+  select(fire_year, month_num, pdsi) #Keeps the 3 variables I need. Year, Month, and Palmer Drought Severity Index
+
+temp_clean <- temp |>
+  mutate(
+    fire_year = Date %/% 100,
+    month_num = Date %% 100) |>
+  rename(avg_temp = Value) |>
+  select(fire_year, month_num, avg_temp) #Keeps only the 3 columns I need. Year, Month, Average Temp
+  
+glimpse(pdsi_clean)
+glimpse(temp_clean)
+
+```
+
+```{r}
+#| label: join
+
+n_before_join <- nrow(fires_clean)
+fires_joined <- fires_clean |>
+  left_join(pdsi_clean, by = c("fire_year", "month_num")) |> #Joining Drought Data
+  left_join(temp_clean, by = c("fire_year", "month_num")) #Joining Temp Data
+
+#Checking that no extra rows were created (None found)
+n_before_join
+nrow(fires_joined)
+
+#Checking for any NA's (None found)
+sum(is.na(fires_joined$pdsi))
+sum(is.na(fires_joined$avg_temp))
+
+#Looking at new data
+glimpse(fires_joined)
+
+```
+
+```{r}
+#| label: save-clean-data
+
+#Adding a log of burn rate to take out some skewedness
+fires_joined <- fires_joined |>
+  mutate(log_burn_rate = log(burn_rate))
+
+# Saving the new clean and joined data
+write_rds(fires_joined, "data/fires_joined.rds")
+
+```
