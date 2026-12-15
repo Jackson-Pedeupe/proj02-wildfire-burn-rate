@@ -1,0 +1,163 @@
+---
+title: "Wildfire Burn Rates in California"
+author: "Jackson Pedeupe"
+format: 
+  pdf:
+    echo: false
+  html:
+    echo: true
+execute:
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+library(tidyverse)
+library(gtsummary)
+library(tidymodels)
+
+fires <- read_rds("data/fires_joined.rds")
+
+```
+
+```{r}
+#| label: burn-rate-hist
+#| layout-ncol: 2
+
+ggplot(fires, aes(x = burn_rate)) +
+  geom_histogram(bins = 30) +
+  labs( title = "Burn Rate",
+    x = "Burn Rate (acres per day)",
+    y = "Number of fires") +  
+  theme_bw()
+
+ggplot(fires, aes(x = log_burn_rate)) +
+  geom_histogram(bins = 30) +
+  labs( title = "Log Burn Rate",
+        x = "log(acres per day)",
+        y = "Number of fires") +
+  theme_bw()
+
+```
+
+```{r}
+#| label: summary-table
+
+fires |>
+  select(burn_rate, days, gis_calculated_acres, cause_group,
+         start_month, pdsi, avg_temp) |>
+  rename(
+    `Burn rate (acres per day)`       = burn_rate,
+    `Days to containment`             = days,
+    `Acres burned`                    = gis_calculated_acres,
+    `Cause`                           = cause_group,
+    `Start month`                     = start_month,
+    `Palmer Drought Severity Index`   = pdsi,
+    `Statewide avg. temperature (F)` = avg_temp
+  ) |>
+  tbl_summary()
+
+```
+
+```{r}
+#| label: cause-plot
+
+ggplot(fires, aes(x = fct_reorder(cause_group, log_burn_rate, median),
+                  y = log_burn_rate)) +
+  geom_boxplot() +
+  coord_flip() +
+  labs(title = "Burn Rate by Cause",
+      x = "Cause",
+      y = "log(acres per day)") +
+  theme_bw()
+
+```
+
+```{r}
+#| label: month-plot
+
+ggplot(fires, aes(x = start_month, y = log_burn_rate)) +
+  geom_boxplot() +
+  labs(title = "Burn Rate by Start Month",
+      x = "Start Month",
+      y = "log(acres per day)") +
+  theme_bw()
+
+```
+
+```{r}
+#| label: climate-plots
+#| layout-ncol: 2
+
+ggplot(fires, aes(x = pdsi, y = log_burn_rate)) +
+  geom_point(alpha = 0.2) +
+  geom_smooth(method = "lm", col = "red") +
+  labs(title = "Burn Rate vs Drought",
+       x = "PDSI (negative = drier)",
+       y = "log(acres per day)") +
+  theme_bw()
+
+ggplot(fires, aes(x = avg_temp, y = log_burn_rate)) +
+  geom_point(alpha = 0.2) +
+  geom_smooth(method = "lm", col = "red") +
+  labs(title = "Burn Rate vs Temperature",
+       x = "Statewide average temperature (F)",
+       y = "log(acres per day)") +
+  theme_bw()
+
+```
+
+```{r}
+#| label: model-fit
+
+fires <- fires |>
+  mutate(month_f = factor(month_num),
+         agency = fct_relevel(agency, "CDF")) #CDF is the largest baseline so we want to use it as the baseline.
+
+burn_fit <- linear_reg() |>
+  set_engine("lm") |>
+  fit(log_burn_rate ~ cause_group + month_f + pdsi + avg_temp + fire_year + agency, data = fires)
+
+tidy(burn_fit)
+glance(burn_fit)$r.squared
+glance(burn_fit)$adj.r.squared
+
+```
+
+```{r}
+#| label: residuals
+
+burn_fit_aug <- augment(burn_fit$fit)
+
+ggplot(burn_fit_aug, aes(x = .fitted, y = .resid)) +
+  geom_point(alpha = 0.2) +
+  geom_hline(yintercept = 0, color = "red", lty = "dashed") +
+  labs(
+    title = "Residuals vs Predicted Values",
+    x = "Predicted log burn rate", 
+    y = "Residuals") +
+  theme_bw()
+
+```
+
+```{r}
+#| label: cause-effect
+
+tidy(burn_fit) |>
+  filter(str_detect(term, "cause_group")) |>
+  mutate(
+    cause = str_remove(term, "cause_group"),
+    multiplier = exp(estimate)) |>
+  ggplot(aes(x = fct_reorder(cause, multiplier), y = multiplier)) +
+  geom_col() +
+  geom_hline(yintercept = 1, linetype = "dashed", color = "red") +
+    coord_flip() +
+    labs( 
+  title = "Human caused fires burn faster than lightning fires",
+  subtitle = "Dashed line - lightning",
+  x = "Cause",
+  y = "Burn rate compared with lightning") +
+  theme_bw()
+
+```
