@@ -7,7 +7,7 @@ project:
 
 website:
   page-navigation: true
-  title: "California Wildlife Burn Rates"
+  title: "California Wildfire Burn Rates"
   description: "Project 02: What makes a wildfire spread fast?"
 
   navbar: 
