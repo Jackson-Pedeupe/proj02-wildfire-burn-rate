@@ -21,6 +21,65 @@ fires <- read_rds("data/fires_joined.rds")
 
 ```
 
+## Introduction
+
+Large wildfires have burned huge areas of California, destroying neighborhoods, homes and property and have taken lives in the past several years. Fast spreading fires like this are the hardest to contain. The communities in fire prone parts of California and agencies such as Cal Fire and US Forest Service who are tasked with fighting these fires have limited prevention and early response resources and need to decide where to focus their efforts. Knowing which conditions are linked to the fastest burning fires can help agencies decide where to increase their efforts in wildfire prevention.
+
+My research question is: How is a California wildfire's burn rate (acres burned per day) associated with its cause, the month it started, and statewide drought conditions at the time? I expect that fires that start in the hot, dry months being June and July, especially during big droughts will burn the fastest. Since dry conditions leave lots of fuel and very little to slow down the fire.
+
+## Data Source
+
+The fire data comes from Cal Fire's California Fire Perimeters dataset, published on the California Natural Resources Agency's open data site. It was collected by Cal Fire's Fire and Resource Assessment Program (FRAP), which records a perimeter for the fires that burn above a certain size for the type of vegetation, along with records from other agencies like the US Forest Service and the National Park Service. The data was collected in order to keep a statewide history of where and when fires have burned. Each row in the dataset is one mapped fire, with its name, year, agency, cause code, alarm date, containment date, and the acres burned. All of that got downloaded into a CSV file.
+
+The drought and temperature data comes from NOAA, the National Oceanic and Atmospheric Administration, which is the federal agency that tracks weather and climate. I used NOAA's Climate at a Glance tool to download the Palmer Drought Severity Index (PDSI) and the average temperature from 1990 - 2025. These numbers come from weather stations across California that are averaged into one value for the whole state each month. PDSI is a drought score which is built from rainfall and temperature. Negative values mean drier than normal and positive value mean wetter than normal and it ranges from -4 to 4. For these 2 files each row is a month.
+
+All three of these datasets are public government data that anyone can download. The fire data is very detailed but not perfect. I ran into lots of records missing dates, the cause is also marked as unknown for a lot of the fires and the containment date is something an agency declares it is not something that is measured. The NOAA data is reliable but only gives one value for the whole state each month, so it does not show the conditions where each fire actually burned.
+
+## Data Preparation
+
+### Dates and Missing Values
+
+The Cal Fire data set started with 23,334 fire records. The alarm and containment dates were stored as text, so I converted them into real dates with mdy_hms(), which is important when doing math on the dates. 12,625 records were missing either an alarm date or a containment date. Without both dates I could not calculate how long a fire burned, so I dropped those records, leaving 10,709 fires.
+
+### Selecting Wildfires from 1990 to 2025
+
+I only kept fires that agencies were actively trying to put out fires with a management objective of supression. I also only kept fires from 1990 or later because the NOAA drought and temperature dataset starts in 1990 and 2025 is the last full year of data. This left me with 8,971 fires and I used the alarm date for both the year and the month. The year column is something someone put in by hand so it's possible that it could have been mistyped while the alarm date is more accurate. That makes it a more consistent choice when joining the data by year and month. 
+
+### Calculating Burn Rate
+
+Burn rate is the number of acres burned per day. I calculated this by acres / (days from alarm to containment + 1). I had to add one day to each fire because if a fire was started and put out on the same day, then it would show that the fire was burned for zero days which mathematically works out as undefined. In reality it burned those acres in that one day. This ended up mattering for 4,104 of the fires, which is just under 46% of my final data. The one downside to adding one day to each fire is that it slightly lowers the acres burned per day because the start date is counted as a full day instead of just a couple of hours. 
+
+### Removing Data Entry Errors
+
+When checking the shortest and longest fires, there were two fires that had negative days, which is not possible, as they would have had to be contained before actually starting. There were five fires that lasted a year or more, the longest one lasting just about 9 years, and two others that were contained exactly 1 year and 1 day after the fire started which led me to believe that the wrong end year was typed in. I removed these seven fires as data entry errors and was left with 8,964 fires. 
+
+### Grouping Fire Causes
+
+The dataset stored "cause" as a number code from 1 to 19. I grouped these codes into eight different groups: lightning, equipment, arson, debris/campfire, vehicle, power line, unknown, other. Several of the codes had only a couple of fires, which would lead to an unreliable estimate in regression. Unauthorized campfire code went into debris/campfire because it is still a campfire. Lightning was chosen as the baseline group because it is the only naturally occurring caused fire on the list.
+
+### Joining the Drought and Temperature Data
+
+The NOAA data were stored each month as one number. For example, 199008 for August 1990. I split it into a year with %/% 100, which dropped the last two digits, and got the month with %% 100, which kept only the remainder. Then I left joined the drought index and the average temperature to the fires by year and month. There were 8,964 fires before the join and 8,964 after. There were zero missing drought or temperature values so each fire had a match. 
+
+### Log Transform
+
+The mean burn rate was way above the median because there have been a couple of massive fires throughout the years. This skewed all of the data far to the right. Because of this I created a log(burn rate) to use in the model. 
+
+
+## Analysis Methods
+
+To explore the data I first looked at each variable on its own. I used histograms to see the shape of burn rate and log burn rate, and a tbl_summary table to show the median and spread of the number variables and the count and percentage of the categories. I then compared burn rate to each predictor by using boxplots for the categorical predictors because they show the median and spread for each group side by side. I also used scatter plots and a linear trend line for the numeric predictors, such as PDSI and temperature, to see if burn rate goes up or down as they change. 
+
+To answer my research question I used multiple linear regression with log burn rate as the response. My response is a number and I had several predictors that are a mix of categorical and quantitative variables. Multiple linear regression lets me see how each predictor relates to burn rate while holding the others constant. This matters because the predictors overlap. For example summer months are also the hottest months so looking at each predictor alone could make one look important when it is really another one. I used log burn rate instead of burn rate because burn rate is so right-skewed that a huge fire would control the model. 
+
+Each categorical predictor needed a baseline group that the others could be compared to. I used lightning for cause because it's the only natural cause, January for month, and Cal Fire for agency because it had the most fires. Because the response is on the log scale, I interpreted each estimate with exp(estimate), which gave how many times as fast the burn rate is. For example a multiplier of 1.5 means 1.5 times as fast as the baseline. To check how well the model fit, I used R-squared, which tells the variation in log burn rate the model explains, and a residual plot, which shows whether the errors are centered around zero with an even spread. 
+
+## Results
+
+### Distribution of Burn Rate
+
+The left histogram shows burn rate in acres per day. It's skewed so far right that it almost looks like one pillar. Most fires burn slow but a few massive fires have burned thousands of acres per day. The median burn rate is about 21 acres per day but the mean is about 198 acres per day because of those massive fires that pull the mean all the way up. The right histogram shows the log of burn rate, which is roughly symmetric and much easier to read, centered around 3, which is about 20 acres per day. Because of this I used log burn rate as the response in my model. 
+
 ```{r}
 #| label: burn-rate-hist
 #| layout-ncol: 2
@@ -41,6 +100,10 @@ ggplot(fires, aes(x = log_burn_rate)) +
 
 ```
 
+### Summary of Variables
+
+The table shows the median and middle 50% for each number variable and the count and percent for each category. The typical fire burned about 45 acres and was contained in 1 day at a burn rate of about 21 acres per day. The most common fire cause was unknown and that was about 28% of the fires, followed by lightning, which was about 20% of the fires. Most fires started in summer months. The median PDSI was -2 and about 85% of the fires started in a month when the state was drier than normal, which was a PDSI of below 0. The median statewide temperature at the start of a fire was 73F. 
+
 ```{r}
 #| label: summary-table
 
@@ -60,6 +123,10 @@ fires |>
 
 ```
 
+### Burn Rate by Cause
+
+This box plot compares burn rates for each cause, ordered by the median. Arson has the highest median burn rate, about 34 acres per day, followed by power lines, which are about 31 acres per day. Debris/campfires have the lowest at about 17 acres per day. Lightning has the third-lowest median, at about 18 acres per day, so several human causes, especially arson and power lines, burn faster than fires caused by nature. Each cause has a wide spread so there's a lot of overlap between them. 
+
 ```{r}
 #| label: cause-plot
 
@@ -74,6 +141,10 @@ ggplot(fires, aes(x = fct_reorder(cause_group, log_burn_rate, median),
 
 ```
 
+### Burn Rate by Start Month
+
+June, July, and August have the highest median burn rates at about 23 acres per day, which fits my hypothesis that fires in the hottest summer months burn the fastest. But high fire season is longer than just summer. From May through October the median stays around 21 to 23 acres per day, which is much higher than the 9 to 13 acres per day from January through April. Fires starting during the window from May to October burn roughly twice as fast as fires that start during the winter. 
+
 ```{r}
 #| label: month-plot
 
@@ -85,6 +156,10 @@ ggplot(fires, aes(x = start_month, y = log_burn_rate)) +
   theme_bw()
 
 ```
+
+### Burn Rate vs Drought and Temperature
+
+Both trend lines are relatively flat. In the drought plot as PDSI goes up meaning the conditions get less dry, the log burn rate goes slightly up. That's not what I expected. I thought that during the drier months the fires would spread faster. In the temperature plot there is a slight positive slope, as the statewide average temperature increases, so does log burn rate, which is what I expected. Both relationships are weak correlations, about 0.10 for PDSI and 0.07 for temperature. 
 
 ```{r}
 #| label: climate-plots
@@ -108,6 +183,10 @@ ggplot(fires, aes(x = avg_temp, y = log_burn_rate)) +
 
 ```
 
+### Multiple Linear Regression Model
+
+To see how each predictor is related to burn rate while holding the others constant, I fit a multiple linear regression with log burn rate as the response and cause, start month, PDSI, average temperature, year, and agency as predictors. Lightning, January, and Cal Fire are all baseline groups. Since the response is using the log scale, I made each estimate into a multiplier with exp(estimate). For example the arson estimate is 0.44 and exp(0.44) = 1.55 so arson fires burn at about 1.55 times as fast as lightning fires when other variables are held constant. 
+
 ```{r}
 #| label: model-fit
 
@@ -119,11 +198,18 @@ burn_fit <- linear_reg() |>
   set_engine("lm") |>
   fit(log_burn_rate ~ cause_group + month_f + pdsi + avg_temp + fire_year + agency, data = fires)
 
-tidy(burn_fit)
-glance(burn_fit)$r.squared
-glance(burn_fit)$adj.r.squared
+tbl_regression(burn_fit$fit)
 
 ```
+
+### Multiple Linear Regression Model Interpretation
+
+Holding the other variables constant, every human cause except debris/campfires burns faster than lightning. Power line fires burn about 1.7 times as fast as lightning. Arson fires burn about 1.55 times as fast as lightning. For month, only May (about 1.9 times as fast as January) and October (which is about 2.1 times as fast as January) are clearly different than January. Each 1-point increase in PDSI is linked to a 3% faster burn rate, which is the opposite of what I expected. Temperature does not have a clear effect once month is in the model. Each year the recorded burn rate is about 6% lower. Agency also matters. National Park Service fires have a much lower recorded burn rate than Cal Fire fires. I think that this is because parks like to wait longer before declaring a fire as contained. 
+
+
+### Model Fit
+
+The model has an R-squared of 0.14, which means it explains about 14% of the variation in log burn rate. The other 86% comes from things that aren't in my data, most likely stuff like wind, terrain, fuel, and how fast crews got out there. This is too low to predict how fast a single fire will burn but my question is about which factors are associated with burn rate, and those associations are still clear. The residual plot shows the residuals are centered around zero, with the same spread all the way across, with a few large residuals both above and below the line. This means the log model is reasonably fit.  
 
 ```{r}
 #| label: residuals
@@ -141,6 +227,10 @@ ggplot(burn_fit_aug, aes(x = .fitted, y = .resid)) +
 
 ```
 
+### Effect of Cause
+
+This chart shows the main finding from the model. Each bar shows how many times as fast that cause burns compared to lightning. Holding month, drought, temperature, year, and agency constant, the dashed line is lightning at 1 times as fast. Every bar to the right of the line burns faster than lightning. Power line fires are the fastest at about 1.7 times as fast, then arson at about 1.55 times as fast. Debris/campfires are the only causes that are about the same as lightning. 
+
 ```{r}
 #| label: cause-effect
 
@@ -155,9 +245,45 @@ tidy(burn_fit) |>
     coord_flip() +
     labs( 
   title = "Human caused fires burn faster than lightning fires",
-  subtitle = "Dashed line - lightning",
+  subtitle = "Dashed line = lightning",
   x = "Cause",
   y = "Burn rate compared with lightning") +
   theme_bw()
 
 ```
+
+## Conclusion
+
+To answer my research question, a California wildfire's burn rate is associated with its cause and the month it started, but not with statewide drought in the way I was thinking. Holding the other variables constant, most human causes burned faster than lightning. With power line fires burning about 1.7 times as fast and arson about 1.55 times as fast. Fires that start between May and October burn roughly twice as fast as winter fires. In the model May and October stand out the most. My hypothesis that fires in June and July would burn the fastest was only partly right. Summer fires are fast but the fast season starts earlier and ends later than I originally thought. 
+
+The biggest surprise to me was drought. I expected drier months to have fast fires but a higher PDSI so wetter conditions were linked to a slightly faster burn rate. One reason to explain this could be that PDSI is one number for the whole state and it does not show the conditions where each fire burned. These results are associations not causes and the model only explains about 14% of the variation in burn rate so it cannot predict how fast any one fire will burn. 
+
+## Recommendations
+
+Based on my results, fire agencies should focus prevention on human causes linked to the fastest fires, such as power line inspections and shutoffs during high-risk weather, and arson prevention. Agencies should also be ready for fires starting in May and going all the way through the end of October. The good news is recorded burn rates have also been dropping about 6% each year since 1990 but part of this drop may be more small fires are being recorded, so I am unable to say what caused it. 
+
+I am moderately certain about these recommendations. The cause and month results are clear and stay the same when the variables are held constant but the model explains only about 14% of the variation in burn rate. The data has problems with missing and declared dates. My results only show what kinds of fires tend to burn the fastest but not why they burn so fast. They should not be used on their own as predictors but instead work alongside local knowledge, such as terrain and wind conditions. 
+
+## Limitations
+
+The biggest limitation is missing data. Of the 23,334 records in the original dataset, 12,625 were missing an alarm or containment date and had to be dropped. Of the fires from 1990 to 2025, I was able to use about 82%. If the fires with missing dates are different from the ones I kept. For example if smaller or older fires were more likely to be missing dates, my results might not represent all California fires. As mentioned earlier I found data entry errors, like a fire that showed as burning for almost 9 years or fires that were contained before they started. Because of these findings I believe that there could be other errors that I did not catch, as they did not stick out as obvious. Another issue is that some very large fires were recorded as contained on the same day they started, which is highly unlikely. It also would skew the burn rates way too high. 
+
+Burn rate may not measure exactly what I was hoping it would. Containment is a date an agency declares and not something that has a definite measurement. Some agencies tend to wait a much longer time to declare containment, which makes the fire look like it burned a lot fewer acres per day than it actually did. Burn rate also uses whole days not hours so by adding 1 day to every single fire, no matter what, it makes short fires have a smaller burn rate than they actually did. The drought and temperature values are statewide monthly averages so they do not show exact conditions where each fire actually burned. Temperature also follows the season so it overlaps with the start month in the model. About 28% of the fires have unknown causes, which limits what we can say about the cause. 
+
+My model only explains about 14% of the variation in burn rate. It is unable to predict how fast one specific fire will burn and shows association, not causes. The drop of about 6% per year in recorded burn rate could also be partly because more small fires are being recorded now, not because fires are actually slowing down. This project could be improved by using local weather data, such as wind speed and humidity, where each fire started, and using containment times in hours instead of days. This would lead to a lot more accurate results and findings. 
+
+## Ethics and Privacy
+
+All of the datasets that I used were publicly available government data, which only contained records on fires. No personal information or names were included. The raw data was excluded from my Git repository. One of the causes for a fire by Cal Fire was labeled "illegal alien campfire." That one I grouped in with debris/campfire causes because there is no need to distinguish that when they are just a person who built a campfire that got out of control and started a wildfire. 
+
+## AI Disclosures
+
+In my proposal I thought I was only going to use AI to brainstorm my topic and help find data sources. I ended up also using AI in this project to point me to past Homeworks, AE’s and codealongs so I could reuse chunks of code I had already written in the past. I also used it to help me debug my code when it was not working in the way I wanted it to, then it also assisted me in setting up my quarto website, since I had little experience in that area.
+
+## References
+
+California Department of Forestry and Fire Protection (CAL FIRE), Fire and Resource Assessment Program (FRAP). California Fire Perimeters (all). California Natural Resources Agency Open Data. https://gis.data.ca.gov/datasets/CALFIRE-Forestry::california-fire-perimeters-all/explore. Accessed November 18, 2026.
+
+NOAA National Centers for Environmental Information. Climate at a Glance: Statewide Time Series, California, Average Temperature, 1-month, all months, 1990–2026. https://www.ncei.noaa.gov/access/monitoring/climate-at-a-glance/statewide/time-series/4/tavg/1/0/1990-2026. Accessed November 18, 2026.
+
+NOAA National Centers for Environmental Information. Climate at a Glance: Statewide Time Series, California, Palmer Drought Severity Index, 1-month, all months, 1990–2026. https://www.ncei.noaa.gov/access/monitoring/climate-at-a-glance/statewide/time-series/4/pdsi/1/0/1990-2026. Accessed November 18, 2026.
